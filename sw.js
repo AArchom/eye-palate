@@ -1,8 +1,8 @@
 /* Offline support: always load the newest version when online; use the saved copy only when offline. */
-const CACHE = 'eye-palette-v1.3.4';
+const CACHE = 'eye-palette-v1.4.0';
 const ASSETS = [
   './', './index.html', './css/styles.css', './manifest.webmanifest',
-  './js/i18n.js', './js/color.js', './js/db.js', './js/auth.js', './js/mixer.js', './js/sampler.js', './js/app.js',
+  './js/i18n.js', './js/color.js', './js/db.js', './js/auth.js', './js/spectral.js', './js/mixer.js', './js/sampler.js', './js/app.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
 ];
 

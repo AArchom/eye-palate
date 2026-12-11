@@ -1,184 +1,235 @@
 'use strict';
-/* Recipe engine based on single-constant Kubelka-Munk mixing.
-   Every paint gets a "unit strength" k (absorption/scattering change per toothpick
-   dab in one standard amount of base material), per RGB channel.
-   - Calibrated paints: k is fitted from cured swatches at 0, 1, 2 and 4 dabs.
-   - Uncalibrated paints: k is estimated from the paint's own colour (approximate). */
+/* Recipe engine (spectral Kubelka-Munk, see spectral.js).
+   Two modes:
+   - "paint": the recipe is parts of paints mixed together (what you dab on the cheek).
+     Used until every paint is calibrated in the chosen material.
+   - "base":  every paint is calibrated in the material, so the base (silicone / acrylic)
+     is part of the prediction and the result shows how the mix looks in the material.
+   Each paint has a tinting strength: how strongly one dab colours a mix. */
 const Mixer = (() => {
-  const ks = R => { R = Math.min(Math.max(R, 0.003), 0.997); return (1 - R) * (1 - R) / (2 * R); };
-  const refl = K => { K = Math.max(K, 1e-5); return 1 + K - Math.sqrt(K * K + 2 * K); };
-
-  function materialBase(material, paints) {
-    if (!material) return null;
-    if (material.base) return material.base;
-    const zeros = [];
-    paints.forEach(p => {
-      const c = p.calib && p.calib[material.id];
-      const z = c && c.find(e => e.dabs === 0);
-      if (z) zeros.push(z.lin);
-    });
-    return zeros.length ? Color.avg(zeros) : null;
-  }
-
-  function unitOf(paint, material, base, strength) {
-    const c = paint.calib && paint.calib[material.id];
-    if (c && c.some(e => e.dabs > 0)) {
-      const z = c.find(e => e.dabs === 0);
-      const kb = (z ? z.lin : base).map(ks);
-      const k = [0, 0, 0];
-      let den = 0;
-      c.filter(e => e.dabs > 0).forEach(e => {
-        den += e.dabs * e.dabs;
-        for (let ch = 0; ch < 3; ch++) k[ch] += e.dabs * (ks(e.lin[ch]) - kb[ch]);
-      });
-      return { k: k.map(v => v / den), calibrated: true };
-    }
-    if (paint.masstone) {
-      const kb = base.map(ks);
-      return { k: paint.masstone.map((v, ch) => (ks(v) - kb[ch]) * strength), calibrated: false };
-    }
-    return null;
-  }
-
-  // Starter palette (typical artist oil colours, approximate) used until the user adds their own paints.
   const lin8 = rgb => rgb.map(v => Color.LUT[v]);
   const STARTER = [
     ['Titanium White', [245, 244, 238]], ['Lemon Yellow', [246, 214, 40]], ['Yellow Ochre', [200, 145, 58]],
     ['Burnt Sienna', [140, 66, 38]], ['Raw Umber', [96, 76, 56]], ['Burnt Umber', [86, 52, 36]],
     ['Cadmium Red Hue', [208, 52, 42]], ['Alizarin Crimson Hue', [148, 28, 46]], ['Ultramarine Blue', [42, 46, 148]],
   ].map(([name, rgb], i) => ({ id: 'starter-' + i, name, brand: 'starter', masstone: lin8(rgb), calib: {}, starter: true }));
-  // Base estimate used until the cured base material is photographed (light, slightly warm translucent base).
   const DEFAULT_BASE = lin8([228, 224, 214]);
 
-  function prepare(material, paints, opt) {
-    let base = materialBase(material, paints), usedFallbackBase = false;
-    if (!base && opt.fallbackBase) { base = opt.fallbackBase; usedFallbackBase = true; }
-    if (!base) return { error: 'errNoBase' };
-    const cands = paints
-      .map(p => ({ paint: p, u: unitOf(p, material, base, opt.approxStrength || 0.12) }))
-      .filter(c => c.u);
-    if (!cands.length) return { error: 'errNoPaints' };
-    return { base, bK: base.map(ks), cands, usedFallbackBase };
+  // typical tinting strength of artist oil colours, relative to titanium white = 1
+  const STRENGTH_HINTS = [
+    [/titanium|white|blanc|أبيض/i, 1], [/zinc/i, 0.5], [/phthalo|prussian|phtalo/i, 4], [/black|noir|أسود/i, 3],
+    [/alizarin|crimson|quinacridone|magenta|carmine/i, 2], [/ultramarine|cobalt|blue|bleu|أزرق/i, 1.6],
+    [/cadmium|vermilion|pyrrole|red|rouge|أحمر/i, 1.6], [/umber|ombre/i, 1.4], [/sienna|sienne/i, 1.3],
+    [/ochre|ocre|أوكر/i, 0.9], [/lemon|hansa|yellow|jaune|أصفر/i, 0.9], [/orange/i, 1.2], [/green|vert|أخضر/i, 1.6],
+  ];
+  function defaultStrength(name) {
+    for (const [re, v] of STRENGTH_HINTS) if (re.test(name || '')) return v;
+    return 1;
+  }
+  const MAX_WHITE = 80;
+  const isWhite = p => /titanium|white|blanc|أبيض/i.test(p.name || '');
+
+  function materialBase(material, paints) {
+    if (!material) return null;
+    if (material.base) return material.base;
+    const zeros = [];
+    (paints || []).forEach(p => { const c = p.calib && p.calib[material.id]; const z = c && c.find(e => e.dabs === 0); if (z) zeros.push(z.lin); });
+    return zeros.length ? Color.avg(zeros) : null;
   }
 
-  function predict(material, paints, recipe, opt) {
-    const prep = prepare(material, paints, opt);
-    if (prep.error) return null;
-    const K = prep.bK.slice();
-    recipe.forEach(r => {
-      const c = prep.cands.find(x => x.paint.id === r.paintId);
-      if (c) for (let ch = 0; ch < 3; ch++) K[ch] += r.dabs * c.u.k[ch];
-    });
-    return K.map(refl);
+  // Strength of a paint in "standard base amounts" from its cured calibration swatches (0, 1, 2, 4 dabs).
+  const fitCache = new Map();
+  function fitStrength(paint, material, base) {
+    const c = paint.calib && paint.calib[material.id];
+    if (!c || !paint.masstone || !c.some(e => e.dabs > 0)) return null;
+    const key = paint.id + '|' + material.id + '|' + JSON.stringify(c) + '|' + paint.masstone.join(',');
+    if (fitCache.has(key)) return fitCache.get(key);
+    const z = c.find(e => e.dabs === 0);
+    const bKs = Spectral.fromLin(z ? z.lin : base).ks, pKs = Spectral.fromLin(paint.masstone).ks;
+    const pts = c.filter(e => e.dabs > 0);
+    const err = lt => {
+      const t = Math.exp(lt);
+      let s = 0;
+      pts.forEach(e => { s += Color.dE(Spectral.mix([{ ks: bKs, w: 1 }, { ks: pKs, w: e.dabs * t }]), e.lin); });
+      return s;
+    };
+    let a = Math.log(1e-4), b = Math.log(20);
+    for (let i = 0; i < 60; i++) { // golden-section search
+      const m1 = a + (b - a) * 0.382, m2 = a + (b - a) * 0.618;
+      if (err(m1) < err(m2)) b = m2; else a = m1;
+    }
+    const res = { t: Math.exp((a + b) / 2), fitError: err((a + b) / 2) / pts.length };
+    fitCache.set(key, res);
+    return res;
   }
 
-  // Live colour of a mix: dabs = { paintId: count }, mult = amount of base (x standard amount).
-  function mixColor(material, paints, dabs, mult, opt) {
-    const prep = prepare(material, paints, opt);
-    if (prep.error) return prep;
-    const K = prep.bK.slice();
-    let approx = false;
-    prep.cands.forEach(c => {
-      const d = dabs[c.paint.id] || 0;
-      if (!d) return;
-      if (!c.u.calibrated) approx = true;
-      for (let ch = 0; ch < 3; ch++) K[ch] += d * c.u.k[ch] / mult;
+  // Usable paints with spectra and strengths; picks the mode.
+  function setup(material, paints, opt) {
+    const real = materialBase(material, paints);
+    const base = real || opt.fallbackBase || DEFAULT_BASE;
+    const usable = paints.filter(p => p.masstone);
+    if (!usable.length) return { error: 'errNoPaints' };
+    const fits = usable.map(p => (real ? fitStrength(p, material, real) : null));
+    const allCal = !!real && fits.every(Boolean);
+    const whiteFit = usable.map((p, i) => (isWhite(p) ? fits[i] : null)).find(Boolean);
+    const comps = usable.map((p, i) => {
+      let t, calibrated = false;
+      if (allCal) { t = fits[i].t; calibrated = true; }
+      else if (p.strength > 0) t = p.strength;
+      else if (fits[i] && whiteFit) { t = fits[i].t / whiteFit.t; calibrated = true; }
+      else t = defaultStrength(p.name);
+      return { paint: p, ks: Spectral.fromLin(p.masstone).ks, t, calibrated, lum: 0.2126 * p.masstone[0] + 0.7152 * p.masstone[1] + 0.0722 * p.masstone[2] };
     });
-    return { lin: K.map(refl), base: prep.base, usedFallbackBase: prep.usedFallbackBase, approx };
+    return { mode: allCal ? 'base' : 'paint', base, baseKs: Spectral.fromLin(base).ks, usedFallbackBase: !real, comps };
+  }
+
+  function colorOf(st, list, mult) {
+    const parts = list.map(x => ({ ks: x.c.ks, w: x.d * x.c.t }));
+    if (st.mode === 'base') parts.push({ ks: st.baseKs, w: mult });
+    return Spectral.mix(parts);
+  }
+
+  function nelderMead(f, x0, iters = 70, step = 0.6) {
+    const n = x0.length;
+    let pts = [x0.slice()];
+    for (let i = 0; i < n; i++) { const p = x0.slice(); p[i] += step; pts.push(p); }
+    let vals = pts.map(f);
+    for (let k = 0; k < iters; k++) {
+      const idx = vals.map((v, i) => i).sort((a, b) => vals[a] - vals[b]);
+      pts = idx.map(i => pts[i]); vals = idx.map(i => vals[i]);
+      const c = new Array(n).fill(0);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) c[j] += pts[i][j] / n;
+      const w = pts[n], at = a => c.map((v, j) => v + a * (w[j] - v));
+      const r = at(-1), fr = f(r);
+      if (fr < vals[0]) { const e = at(-2), fe = f(e); if (fe < fr) { pts[n] = e; vals[n] = fe; } else { pts[n] = r; vals[n] = fr; } }
+      else if (fr < vals[n - 1]) { pts[n] = r; vals[n] = fr; }
+      else {
+        const ct = at(0.5), fc = f(ct);
+        if (fc < vals[n]) { pts[n] = ct; vals[n] = fc; }
+        else for (let i = 1; i <= n; i++) { pts[i] = pts[i].map((v, j) => pts[0][j] + 0.5 * (v - pts[0][j])); vals[i] = f(pts[i]); }
+      }
+    }
+    let bi = 0; vals.forEach((v, i) => { if (v < vals[bi]) bi = i; });
+    return { x: pts[bi], v: vals[bi] };
+  }
+
+  function subsets(n, k) {
+    const out = [];
+    (function rec(start, cur) {
+      if (cur.length) out.push(cur.slice());
+      if (cur.length === k) return;
+      for (let i = start; i < n; i++) { cur.push(i); rec(i + 1, cur); cur.pop(); }
+    })(0, []);
+    return out;
   }
 
   function findRecipes(targetLin, material, paints, opt) {
-    const prep = prepare(material, paints, opt);
-    if (prep.error) return prep;
-    const { bK, cands, base, usedFallbackBase } = prep;
+    const st = setup(material, paints, opt);
+    if (st.error) return st;
     const tLab = Color.linToLab(targetLin);
-    const n = cands.length;
-    const maxP = Math.max(1, Math.min(opt.maxPaints || 3, 4));
-    let maxD = Math.max(1, Math.min(opt.maxDabs || 10, 20));
-    // keep the search fast on phones
-    const MULTS = [1, 2, 3]; // amount of base: 1x, 2x or 3x the standard amount (finer ratios)
-    while (maxD > 4 && MULTS.length * combos(n, maxP) * Math.pow(maxD, maxP) > 4e6) maxD--;
+    const comps = st.comps, n = comps.length;
+    let maxP = Math.max(1, Math.min(opt.maxPaints || 4, 5));
+    if (n > 16 && maxP > 3) maxP = 3;
+    const maxD = Math.max(2, Math.min(opt.maxDabs || 12, 30));
+    const err = lin => Color.dE76(Color.linToLab(lin), tLab);
 
-    const KEEP = 400;
-    let top = [], worst = Infinity;
-    let mult = 1;
-    const consider = (idxs, dabs, K) => {
-      const lin = [refl(K[0]), refl(K[1]), refl(K[2])];
-      const d = Color.dE76(Color.linToLab(lin), tLab);
-      if (top.length < KEEP || d < worst) {
-        top.push({ idxs: idxs.slice(), dabs: dabs.slice(), lin, d, mult });
-        if (top.length >= KEEP * 2) {
-          top.sort((a, b) => a.d - b.d);
-          top.length = KEEP;
-          worst = top[KEEP - 1].d;
-        }
+    // 1) best continuous amounts for every combination of paints
+    const cont = [];
+    for (const sub of subsets(n, maxP)) {
+      const list = sub.map(i => ({ c: comps[i], d: 1 }));
+      let f, x0;
+      if (st.mode === 'base') {
+        f = x => { x.forEach((v, j) => { list[j].d = Math.exp(Math.max(-8, Math.min(4, v))); }); return err(colorOf(st, list, 1)); };
+        x0 = sub.map(() => 0);
+      } else {
+        f = x => { const e = [1, ...x.map(v => Math.exp(Math.max(-9, Math.min(9, v))))]; list.forEach((l, j) => { l.d = e[j]; }); return err(colorOf(st, list, 1)); };
+        x0 = sub.slice(1).map(() => 0);
       }
+      const r = x0.length ? nelderMead(f, x0) : { x: [], v: f([]) };
+      f(r.x);
+      cont.push({ sub, d: list.map(l => l.d), v: r.v });
+    }
+    cont.sort((a, b) => a.v - b.v);
+
+    // 2) round the best ones to whole toothpick dabs
+    const cands = [];
+    const evalInt = (sub, dabs, mult) => {
+      const keep = sub.map((i, j) => ({ c: comps[i], d: dabs[j] })).filter(x => x.d > 0);
+      if (!keep.length) return;
+      const lin = colorOf(st, keep, mult);
+      const dE = Color.dE2000(Color.linToLab(lin), tLab);
+      const total = keep.reduce((a, x) => a + x.d, 0);
+      cands.push({ keep, lin, dE, mult, score: dE + 0.22 * keep.length + 0.008 * total + (mult > 1 ? 0.15 * (mult - 1) : 0) });
     };
-    consider([], [], bK);
-    const idxs = [], dabs = [];
-    for (mult of MULTS) (function rec(start, K) {
-      for (let i = start; i < n; i++) {
-        const k = cands[i].u.k.map(v => v / mult);
-        for (let d = 1; d <= maxD; d++) {
-          const K2 = [K[0] + d * k[0], K[1] + d * k[1], K[2] + d * k[2]];
-          idxs.push(i); dabs.push(d);
-          consider(idxs, dabs, K2);
-          if (idxs.length < maxP) rec(i + 1, K2);
-          idxs.pop(); dabs.pop();
+    for (const c of cont.slice(0, 40)) {
+      if (st.mode === 'base') {
+        for (let mult = 1; mult <= 4; mult++) {
+          const dabs = c.d.map(v => Math.round(v * mult));
+          if (dabs.every(v => v <= maxD)) evalInt(c.sub, dabs, mult);
+        }
+      } else {
+        // white may go far above the per-paint limit: light skin needs a lot of white and a touch of colour
+        const sum = c.d.reduce((a, b) => a + b, 0), w = c.d.map(v => v / sum);
+        const cap = c.sub.map(i => (isWhite(comps[i].paint) ? MAX_WHITE : maxD));
+        for (let total = c.sub.length; total <= MAX_WHITE + maxD * 3; total++) {
+          // whole dabs of white, half dabs ("a touch") allowed for colours
+          const dabs = w.map((v, j) => (isWhite(comps[c.sub[j]].paint) ? Math.round(v * total) : Math.round(v * total * 2) / 2));
+          if (dabs.some((v, j) => v > cap[j])) break;
+          evalInt(c.sub, dabs, 1);
         }
       }
-    })(0, bK);
-
-    // re-rank with CIEDE2000, prefer simpler recipes when nearly equal, one result per paint set
-    top.forEach(r => { r.dE = Color.dE2000(Color.linToLab(r.lin), tLab); r.score = r.dE + 0.25 * r.idxs.length + 0.02 * r.dabs.reduce((a, b) => a + b, 0) + 0.2 * (r.mult - 1); });
-    top.sort((a, b) => a.score - b.score);
+    }
+    cands.sort((a, b) => a.score - b.score);
     const seen = new Set(), results = [];
-    for (const r of top) {
-      const key = r.idxs.join(',');
+    for (const r of cands) {
+      const key = r.keep.map(x => x.c.paint.id).sort().join(',');
       if (seen.has(key)) continue;
       seen.add(key);
-      const items = r.idxs.map((ix, j) => ({ paint: cands[ix].paint, dabs: r.dabs[j], calibrated: cands[ix].u.calibrated, k: cands[ix].u.k }));
-      // mixing order: lightest / weakest paints first, dark and strong paints last
-      const lum = l => 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
-      items.sort((a, b) => lum(b.paint.masstone || [0, 0, 0]) - lum(a.paint.masstone || [0, 0, 0]));
-      const K = bK.slice();
-      items.forEach(it => { for (let ch = 0; ch < 3; ch++) K[ch] += it.dabs * it.k[ch] / r.mult; it.afterLin = K.map(refl); });
-      results.push({ lin: r.lin, dE: r.dE, baseMult: r.mult, items });
+      const sorted = r.keep.slice().sort((a, b) => b.c.lum - a.c.lum);
+      const items = [], acc = [];
+      sorted.forEach(x => {
+        acc.push(x);
+        items.push({ paint: x.c.paint, dabs: x.d, calibrated: x.c.calibrated, strength: x.c.t, afterLin: colorOf(st, acc, r.mult) });
+      });
+      const paintLin = Spectral.mix(r.keep.map(x => ({ ks: x.c.ks, w: x.d * x.c.t })));
+      results.push({ lin: r.lin, paintLin, dE: r.dE, baseMult: st.mode === 'base' ? r.mult : 0, items, approx: items.some(i => !i.calibrated) });
       if (results.length >= 5) break;
     }
-    return { results, maxDabsUsed: maxD, base, usedFallbackBase };
+    return { results, mode: st.mode, base: st.base, usedFallbackBase: st.usedFallbackBase };
   }
 
-  // Suggest small additions to a mix that was measured (e.g. a dab on the cheek).
+  // Live colour in the mixer. dabs = { paintId: count }, mult = base amount (base mode only)
+  function mixColor(material, paints, dabs, mult, opt) {
+    const st = setup(material, paints, opt);
+    if (st.error) return st;
+    const list = st.comps.filter(c => dabs[c.paint.id] > 0).map(c => ({ c, d: dabs[c.paint.id] }));
+    const lin = list.length || st.mode === 'base' ? colorOf(st, list, mult || 1) : null;
+    const paintLin = list.length ? Spectral.mix(list.map(x => ({ ks: x.c.ks, w: x.d * x.c.t }))) : null;
+    return { lin, paintLin, mode: st.mode, base: st.base, usedFallbackBase: st.usedFallbackBase, approx: list.some(x => !x.c.calibrated) };
+  }
+
+  // Additions that bring a measured mix closer to the target.
   function correct(targetLin, currentLin, material, paints, opt) {
-    const prep = prepare(material, paints, opt);
-    if (prep.error) return prep;
-    const { bK, cands } = prep;
+    const st = setup(material, paints, opt);
+    if (st.error) return st;
     const tLab = Color.linToLab(targetLin);
-    const cK = currentLin.map(ks);
+    const curKs = Spectral.fromLin(currentLin).ks;
+    const curW = st.mode === 'base' ? (opt.currentMult || 1) : (opt.currentParts || 10);
     const now = Color.dE2000(Color.linToLab(currentLin), tLab);
     const out = [];
-    const push = (addBase, items, K) => {
-      const lin = K.map(refl);
+    const push = (addBase, items) => {
+      const parts = [{ ks: curKs, w: curW }, ...items.map(it => ({ ks: it.c.ks, w: it.d * it.c.t }))];
+      if (addBase) parts.push({ ks: st.baseKs, w: addBase });
+      const lin = Spectral.mix(parts);
       const d = Color.dE2000(Color.linToLab(lin), tLab);
-      if (d < now - 0.3) out.push({ addBase, items, lin, dE: d, score: d + 0.3 * items.length + (addBase ? 0.3 : 0) });
+      if (d < now - 0.3) out.push({ addBase, items: items.map(it => ({ paint: it.c.paint, dabs: it.d })), lin, dE: d, score: d + 0.3 * items.length + (addBase ? 0.3 : 0) });
     };
-    for (const b of [0, 0.5, 1]) {
-      const s = 1 / (1 + b);
-      const K0 = cK.map((v, ch) => (v + b * bK[ch]) * s);
-      if (b) push(b, [], K0);
-      for (let i = 0; i < cands.length; i++) {
-        const ki = cands[i].u.k;
-        for (let d = 1; d <= 4; d++) {
-          const K1 = K0.map((v, ch) => v + d * ki[ch] * s);
-          push(b, [{ paint: cands[i].paint, dabs: d }], K1);
-          for (let j = i + 1; j < cands.length; j++) {
-            const kj = cands[j].u.k;
-            for (let e = 1; e <= 3; e++) {
-              push(b, [{ paint: cands[i].paint, dabs: d }, { paint: cands[j].paint, dabs: e }], K1.map((v, ch) => v + e * kj[ch] * s));
-            }
-          }
-        }
+    const C = st.comps;
+    for (const b of st.mode === 'base' ? [0, 0.5, 1] : [0]) {
+      if (b) push(b, []);
+      for (let i = 0; i < C.length; i++) for (let d = 1; d <= 4; d++) {
+        push(b, [{ c: C[i], d }]);
+        for (let j = i + 1; j < C.length; j++) for (let e = 1; e <= 3; e++) push(b, [{ c: C[i], d }, { c: C[j], d: e }]);
       }
     }
     out.sort((a, b) => a.score - b.score);
@@ -189,14 +240,20 @@ const Mixer = (() => {
       seen.add(key); res.push(r);
       if (res.length >= 4) break;
     }
-    return { now, suggestions: res };
+    return { now, suggestions: res, mode: st.mode };
   }
 
-  function combos(n, k) {
-    let total = 0;
-    for (let j = 1; j <= k; j++) { let c = 1; for (let i = 0; i < j; i++) c = c * (n - i) / (i + 1); total += c; }
-    return total;
+  // Model prediction for a paint's calibration swatches, to show next to the photographed ones.
+  function calibPreview(paint, material, paints) {
+    const c = paint.calib && material && paint.calib[material.id];
+    if (!c) return null;
+    const base = materialBase(material, paints);
+    const fit = base && fitStrength(paint, material, base);
+    if (!fit) return null;
+    const z = c.find(e => e.dabs === 0);
+    const bKs = Spectral.fromLin(z ? z.lin : base).ks, pKs = Spectral.fromLin(paint.masstone).ks;
+    return { fitError: fit.fitError, rows: c.map(e => ({ dabs: e.dabs, photo: e.lin, model: e.dabs ? Spectral.mix([{ ks: bKs, w: 1 }, { ks: pKs, w: e.dabs * fit.t }]) : e.lin })) };
   }
 
-  return { findRecipes, correct, predict, mixColor, materialBase, STARTER, DEFAULT_BASE };
+  return { findRecipes, correct, mixColor, calibPreview, materialBase, fitStrength, defaultStrength, STARTER, DEFAULT_BASE };
 })();

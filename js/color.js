@@ -30,6 +30,14 @@ const Color = (() => {
     return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
   }
 
+  function labToLin([L, a, b]) {
+    const fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - b / 200;
+    const inv = f => (f * f * f > 216 / 24389 ? f * f * f : (116 * f - 16) / (24389 / 27));
+    const x = inv(fx) * WN[0], y = inv(fy) * WN[1], z = inv(fz) * WN[2];
+    const c = v => Math.min(1, Math.max(0, v));
+    return [c(3.2404542 * x - 1.5371385 * y - 0.4985314 * z), c(-0.9692660 * x + 1.8760108 * y + 0.0415560 * z), c(0.0556434 * x - 0.2040259 * y + 1.0572252 * z)];
+  }
+
   function dE76(a, b) {
     const d0 = a[0] - b[0], d1 = a[1] - b[1], d2 = a[2] - b[2];
     return Math.sqrt(d0 * d0 + d1 * d1 + d2 * d2);
@@ -78,5 +86,5 @@ const Color = (() => {
     return s.map(x => x / list.length);
   };
 
-  return { LUT, linToRgb, linToHex, linToLab, dE76, dE2000, dE, avg };
+  return { LUT, linToRgb, linToHex, linToLab, labToLin, dE76, dE2000, dE, avg };
 })();

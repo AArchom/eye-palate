@@ -219,7 +219,7 @@
         onCancel: back,
         onDone: async ({ results, thumb }) => {
           const s = existing
-            ? { ...existing, lin: results[0], thumb, updated: Date.now() }
+            ? { ...existing, lin: results[0], origLin: undefined, thumb, updated: Date.now() }
             : { id: DB.uid(), patientId, layer, name, lin: results[0], thumb, created: Date.now() };
           await DB.put('samples', s);
           await touchPatient(s.patientId);
@@ -299,7 +299,7 @@
             await new Promise(r => setTimeout(r, 30));
             const paints = await DB.all('paints');
             const mat = materials.find(m => m.id === $('#mat').value);
-            const r = Mixer.findRecipes(s.lin, mat, paints, S);
+            const r = Mixer.findRecipes(s.lin, mat, paints, mixOpt());
             if (r.error) {
               res.innerHTML = `<p class="warn">${t(r.error)}</p><button class="btn" id="toPaints">${t('goPaints')}</button>`;
               $('#toPaints').onclick = () => tab('paints');
@@ -342,7 +342,7 @@
       };
     },
 
-    async mixing({ sampleId, matId, pick = 0 }) {
+    async mixing({ sampleId, matId, pick = 0, tuneOpen = false }) {
       const s = await DB.get('samples', sampleId);
       if (!s) return back();
       const p = await DB.get('patients', s.patientId);
@@ -355,18 +355,34 @@
       if (r.error) { view.innerHTML = `<p class="warn">${t(r.error)}</p>`; return; }
       const x = r.results[Math.min(pick, r.results.length - 1)];
       const amount = S.baseUnit ? esc(S.baseUnit) : t('stdAmount');
-      const anyApprox = x.items.some(i => !i.calibrated);
-      const stepRow = (html, lin) => `<li><label class="check step"><input type="checkbox"><span class="grow">${html}</span>${lin ? sw(lin, 'lg') : ''}</label></li>`;
+            const stepRow = (html, lin) => `<li><label class="check step"><input type="checkbox"><span class="grow">${html}</span>${lin ? sw(lin, 'lg') : ''}</label></li>`;
+      const base = r.mode === 'base';
+      const calRows = x.items.map(it => {
+        const cp = Mixer.calibPreview(it.paint, mat, paints);
+        if (!cp) return `<li>${sw(it.paint.masstone)} <b>${esc(it.paint.name)}</b> — <span class="muted">${t('notCalibratedHere', { mat: esc(mat.name) })}</span></li>`;
+        return `<li><div>${sw(it.paint.masstone)} <b>${esc(it.paint.name)}</b> <span class="muted small">(${t('fitErr')} ΔE ${cp.fitError.toFixed(1)})</span></div>
+          <div class="calrow">${cp.rows.map(e => `<div class="calcell"><span class="small">${e.dabs} ${dabWord(e.dabs)}</span>${sw(e.photo, 'lg')}${e.dabs ? sw(e.model) : ''}</div>`).join('')}</div></li>`;
+      }).join('');
       view.innerHTML = `
         <section class="panel">
           <div class="pair big"><div>${sw(s.lin, 'xl')}<span>${esc(layerName(s))}</span></div>
-          <div>${sw(x.lin, 'xl')}<span>${t('expectedResult')}</span></div></div>
+          <div>${sw(x.lin, 'xl')}<span>${t(base ? 'inMaterial' : 'paintMixLook', { mat: esc(mat.name) })}</span></div></div>
           <div class="center">${qBadge(x.dE)}</div>
           <p class="hint center">${describeLab(Color.linToLab(s.lin))} · <span class="mono">${Color.linToHex(s.lin)}</span></p>
+          <details id="tuneBox" ${tuneOpen ? 'open' : ''}><summary>${t('tuneTitle')}</summary>
+            <p class="hint">${t('tuneHint')}</p>
+            <div class="tune">
+              <button class="btn small" data-tune="0,2,0,0">${t('tuneLighter')}</button><button class="btn small" data-tune="0,-2,0,0">${t('tuneDarker')}</button>
+              <button class="btn small" data-tune="0,0,1.5,0">${t('tuneRedder')}</button><button class="btn small" data-tune="0,0,-1.5,0">${t('tuneLessRed')}</button>
+              <button class="btn small" data-tune="0,0,0,1.5">${t('tuneYellower')}</button><button class="btn small" data-tune="0,0,0,-1.5">${t('tuneLessYellow')}</button>
+            </div>
+            ${s.origLin ? `<button class="btn small ghost" id="tuneReset">${t('tuneReset')}</button>` : ''}
+            <button class="btn small ghost" id="retake">${t('retakeSample')}</button>
+          </details>
         </section>
         ${starter ? `<div class="warn">${t('starterBanner')} <button class="btn small" id="toPaints">${t('addMyPaints')}</button></div>` : ''}
-        ${r.usedFallbackBase ? `<div class="warn">${t('baseEstimateBanner', { mat: esc(mat.name) })} <button class="btn small" id="toBase">${t('photographBase')}</button></div>` : ''}
-        ${!starter && anyApprox ? `<div class="warn">${t('approxWarn')}</div>` : ''}
+        ${base && r.usedFallbackBase ? `<div class="warn">${t('baseEstimateBanner', { mat: esc(mat.name) })} <button class="btn small" id="toBase">${t('photographBase')}</button></div>` : ''}
+        ${!starter && !base ? `<div class="warn">${t('paintModeWarn', { mat: esc(mat.name) })}</div>` : ''}
         <div class="row gap wrap end">
           <label class="grow">${t('material')}<select id="mat">${materials.map(m => `<option value="${m.id}" ${m.id === mat.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
         </div>
@@ -374,20 +390,43 @@
         <h2>${t('mixingSteps')}</h2>
         <p class="hint">${t('lightFirstHint')}</p>
         <ol class="steps">
-          ${stepRow(t(x.baseMult > 1 ? 'stepPrepBaseMult' : 'stepPrepBase', { mult: x.baseMult, amount, mat: esc(mat.name) }), r.base)}
+          ${base ? stepRow(t(x.baseMult > 1 ? 'stepPrepBaseMult' : 'stepPrepBase', { mult: x.baseMult, amount, mat: esc(mat.name) }), r.base) : stepRow(t('stepPalette'))}
           ${x.items.map(it => stepRow(`${t('stepAddPaint', { n: `<b>${it.dabs}</b>`, unit: dabWord(it.dabs), paint: `<b>${esc(it.paint.name)}</b>` })} ${sw(it.paint.masstone)}
             <span class="hint block">${t('oneAtATime')}</span>`, it.afterLin)).join('')}
           ${stepRow(t('stepMixWell'), x.lin)}
+          ${base ? '' : stepRow(t('stepIntoMaterial', { mat: esc(mat.name) }))}
           ${stepRow(t('stepCompareDab'))}
         </ol>
-        <div class="row gap wrap">
-          <button class="btn primary grow" id="cmp">${t('optCompare')}</button>
-          <button class="btn" id="save">${t('saveToJournal')}</button>
-          <button class="btn" id="tryMixer">${t('tryInMixer')}</button>
+        <section class="panel">
+          <h2>${t('previewTitle')}</h2>
+          <p class="hint">${t('previewHint')}</p>
+          <div class="pair"><div>${sw(s.lin, 'xl')}<span>${esc(layerName(s))}</span></div>
+            <div>${sw(x.paintLin, 'xl')}<span>${t('paintMixLook')}</span></div>
+            ${base ? `<div>${sw(x.lin, 'xl')}<span>${t('inMaterial', { mat: esc(mat.name) })}</span></div>` : ''}</div>
+          <h3>${t('calibCompare')}</h3>
+          <p class="hint">${t('calibCompareHint')}</p>
+          <ul class="calib-list">${calRows}</ul>
+        </section>
+        <button class="btn primary block" id="cmp">${t('optCompare')}</button>
+        <div class="row gap wrap" style="margin-top:10px">
+          <button class="btn grow" id="save">${t('saveToJournal')}</button>
+          <button class="btn grow" id="tryMixer">${t('tryInMixer')}</button>
         </div>
         <p class="hint">${t('recipeLegend')}</p>
         <button class="btn small ghost" id="details">${t('sampleDetails')}</button>`;
       $('#mat').onchange = () => replace('mixing', { sampleId, matId: $('#mat').value });
+      const reTune = async lin => {
+        const ns = { ...s, origLin: s.origLin || s.lin, lin, updated: Date.now() };
+        await DB.put('samples', ns);
+        replace('mixing', { sampleId, matId: mat.id, pick, tuneOpen: true });
+      };
+      $$('[data-tune]').forEach(b => b.onclick = () => {
+        const [, dL, da, db] = b.dataset.tune.split(',').map(Number);
+        const lab = Color.linToLab(s.lin);
+        reTune(Color.labToLin([lab[0] + dL, lab[1] + da, lab[2] + db]));
+      });
+      if ($('#tuneReset')) $('#tuneReset').onclick = async () => { const ns = { ...s, lin: s.origLin }; delete ns.origLin; await DB.put('samples', ns); replace('mixing', { sampleId, matId: mat.id, pick, tuneOpen: true }); };
+      $('#retake').onclick = () => go('addSample', { sampleId: s.id });
       $$('[data-pick]').forEach(b => b.onclick = () => replace('mixing', { sampleId, matId: mat.id, pick: +b.dataset.pick }));
       if ($('#toPaints')) $('#toPaints').onclick = () => tab('paints');
       if ($('#toBase')) $('#toBase').onclick = () => go('material', { id: mat.id });
@@ -478,11 +517,13 @@
           return;
         }
         const total = Object.values(st.dabs).reduce((a, b) => a + b, 0);
-        $('#mHalf').style.background = Color.linToHex(cur.lin);
-        $('#mHex').textContent = Color.linToHex(cur.lin);
-        $('#banners').innerHTML = `${cur.usedFallbackBase ? `<div class="warn">${t('baseEstimateBanner', { mat: esc(mat.name) })}</div>` : ''}
-          ${!starter && cur.approx ? `<div class="warn">${t('approxWarn')}</div>` : ''}`;
-        if (target) {
+        $('#mHalf').style.background = cur.lin ? Color.linToHex(cur.lin) : '';
+        $('#mHex').textContent = cur.lin ? Color.linToHex(cur.lin) : '';
+        const baseMode = cur.mode === 'base';
+        $('.base-row').hidden = !baseMode;
+        $('#mHalf .lbl').textContent = t(baseMode ? 'inMaterial' : 'paintMixLook', { mat: mat.name });
+        $('#banners').innerHTML = !starter && !baseMode ? `<div class="warn">${t('paintModeWarn', { mat: esc(mat.name) })}</div>` : '';
+        if (target && cur.lin) {
           const d = Color.dE(cur.lin, target.lin);
           $('#score').innerHTML = `<span class="match">${t('match')} ${Math.max(0, Math.round(100 - 3 * d))}%</span> ${qBadge(d)}`;
           $('#adv').innerHTML = total ? adviceLines(Color.linToLab(cur.lin), Color.linToLab(target.lin)).map(a => `<li>${a}</li>`).join('') : `<li>${t('emptyMix')}</li>`;
@@ -498,7 +539,7 @@
             ${n ? `<button class="minus" data-rm="${pt.id}" aria-label="${esc(pt.name)} −1">−</button>` : '<span class="minus-ph"></span>'}</div>`;
         }).join('');
         const used = paints.filter(pt => st.dabs[pt.id]);
-        $('#used').innerHTML = `<h3>${t('usedPaints')}</h3>${used.length ? `<ol class="ings"><li>${t('baseOf')} ${esc(mat.name)} — <b>×${st.mult}</b> ${amount}</li>
+        $('#used').innerHTML = `<h3>${t('usedPaints')}</h3>${used.length ? `<ol class="ings">${baseMode ? `<li>${t('baseOf')} ${esc(mat.name)} — <b>×${st.mult}</b> ${amount}</li>` : ''}
           ${used.map(pt => `<li>${sw(pt.masstone)} ${esc(pt.name)} — <b>${st.dabs[pt.id]}</b> ${dabWord(st.dabs[pt.id])} <span class="muted">(${Math.round(100 * st.dabs[pt.id] / total)}%)</span></li>`).join('')}</ol>
           <p class="muted small">${t('totalDabs')}: ${total}</p>` : `<p class="hint">${t('emptyMix')}</p>`}`;
         $$('[data-add]').forEach(b => b.onclick = () => change(() => { st.dabs[b.dataset.add] = (st.dabs[b.dataset.add] || 0) + 1; }));
@@ -518,7 +559,7 @@
         const r = Mixer.findRecipes(target.lin, mat, paints, mixOpt());
         if (r.error || !r.results.length) return toast(t(r.error || 'noCorrections'));
         const best = r.results[0];
-        change(() => { st.dabs = {}; best.items.forEach(it => { st.dabs[it.paint.id] = it.dabs; }); st.mult = best.baseMult; });
+        change(() => { st.dabs = {}; best.items.forEach(it => { st.dabs[it.paint.id] = it.dabs; }); st.mult = best.baseMult || 1; });
         toast(t('getMixDone'));
       };
       if ($('#toPaints')) $('#toPaints').onclick = () => tab('paints');
@@ -865,7 +906,7 @@
           <button class="btn danger" id="wipe">${t('eraseAll')}</button></div></section>
         <details class="panel"><summary>${t('howToUse')}</summary>${t('guide')}</details>
         <p class="hint">${t('disclaimer')}</p>
-        <p class="muted small center">Eye Palette v1.3</p>`;
+        <p class="muted small center">Eye Palette v1.4</p>`;
       $('#f').onsubmit = async e => {
         e.preventDefault();
         const fd = new FormData(e.target);
