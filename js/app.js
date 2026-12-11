@@ -940,12 +940,12 @@
     $('#backBtn').onclick = back;
     const toggleLang = async () => { S.lang = LANG === 'ar' ? 'en' : 'ar'; await DB.put('kv', S); setLang(S.lang); };
     $('#langBtn').onclick = async () => { await toggleLang(); render(); };
-    await Auth.gate(toggleLang);
-    Auth.autoLock(S.autoLock);
-    tab('patients');
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
     }
+    await Auth.gate(toggleLang);
+    Auth.autoLock(S.autoLock);
+    tab('patients');
   }
 
   init();

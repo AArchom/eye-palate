@@ -1,5 +1,5 @@
 /* Offline support: serve the app from cache, refresh the cache in the background. */
-const CACHE = 'eye-palate-v1.3.1';
+const CACHE = 'eye-palate-v1.3.2';
 const ASSETS = [
   './', './index.html', './css/styles.css', './manifest.webmanifest',
   './js/i18n.js', './js/color.js', './js/db.js', './js/auth.js', './js/mixer.js', './js/sampler.js', './js/app.js',
