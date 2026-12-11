@@ -1,5 +1,5 @@
-/* Offline support: serve the app from cache, refresh the cache in the background. */
-const CACHE = 'eye-palette-v1.3.3';
+/* Offline support: always load the newest version when online; use the saved copy only when offline. */
+const CACHE = 'eye-palette-v1.3.4';
 const ASSETS = [
   './', './index.html', './css/styles.css', './manifest.webmanifest',
   './js/i18n.js', './js/color.js', './js/db.js', './js/auth.js', './js/mixer.js', './js/sampler.js', './js/app.js',
@@ -20,12 +20,19 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
-  e.respondWith(caches.open(CACHE).then(async cache => {
-    const cached = await cache.match(req, { ignoreSearch: true });
-    const network = fetch(req, { cache: 'no-cache' }).then(res => {
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      // network first (gives up after 5 s on a very slow connection)
+      const res = await Promise.race([
+        fetch(req, { cache: 'no-cache' }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000)),
+      ]);
       if (res && res.ok) cache.put(req, res.clone());
       return res;
-    }).catch(() => cached);
-    return cached || network;
-  }));
+    } catch {
+      const cached = await cache.match(req, { ignoreSearch: true });
+      return cached || Response.error();
+    }
+  })());
 });
