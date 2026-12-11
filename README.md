@@ -1,10 +1,10 @@
-# Eye Palate
+# Eye Palette
 
 Skin and sclera color matching for ocularists: artificial eyes, scleral shells and facial/orbital prostheses.
 It works offline, stores data only on the device, and has English and Arabic (right-to-left) interfaces.
 
 ## Run it on this laptop
-Double-click **Start Eye Palate.bat** (needs Python). The app opens at http://localhost:8765.
+Double-click **Start Eye Palette.bat** (needs Python). The app opens at http://localhost:8765.
 Keep the black window open while you use the app.
 
 ## Use it on a phone or tablet
@@ -33,4 +33,4 @@ A phone needs the app on an HTTPS web address. Upload this whole folder to any s
 - `js/app.js`: screens
 - `sw.js`, `manifest.webmanifest`, `icons/`: offline support and installation
 
-After changing any file, change `CACHE` in `sw.js` (for example `eye-palate-v2`) so installed copies update.
+After changing any file, change `CACHE` in `sw.js` (for example `eye-palette-v2`) so installed copies update.

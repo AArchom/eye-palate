@@ -25,7 +25,7 @@ const I18N = {
     typeErase: 'Type ERASE to confirm', eraseAndStart: 'Erase this device and start again', backToSignIn: 'Back to sign in',
     errUsername: 'The username must have at least 3 characters.', errPasswordShort: 'The password must have at least 6 characters.',
     errPasswordMatch: 'The passwords do not match.', errLogin: 'Wrong username or password.', errCurrentPassword: 'The current password is wrong.',
-    needsHttps: 'Eye Palate must be opened from a secure (https) address to use sign-in.',
+    needsHttps: 'Eye Palette must be opened from a secure (https) address to use sign-in.',
     account: 'Account', signedInAs: 'Signed in as', autoLock: 'Lock automatically after', minutes: 'minutes', never: 'Never',
     autoLockHint: 'Locks after this time without use, unless you chose “Keep me signed in”.', changePassword: 'Change password',
     currentPassword: 'Current password', newPassword: 'New password', passwordChanged: 'Password changed', signOut: 'Sign out',
@@ -107,7 +107,7 @@ const I18N = {
     exportData: 'Export backup', importData: 'Import backup', eraseAll: 'Erase all data',
     confirmImport: 'Importing replaces all data on this device. Continue?', imported: 'Backup imported', importFailed: 'Import failed:',
     confirmWipe: 'Erase ALL patients, paints and mixes on this device? This cannot be undone.',
-    howToUse: 'How to use Eye Palate',
+    howToUse: 'How to use Eye Palette',
     guide: `<ol><li><b>Paints:</b> put a dab of each paint on white paper, take one photo, and use “Add paints from one photo”.</li>
       <li><b>Calibrate</b> your paints and your base material (see the guide in Paints). The recipes then account for curing.</li>
       <li><b>Patient:</b> create a patient with the record number and tick the lighting.</li>
@@ -116,7 +116,7 @@ const I18N = {
       <li><b>Compare:</b> put your dab on the cheek, photograph with the paper, and get a score and corrections.</li>
       <li>Record wet and cured colors of your mixes so the app learns how the color changes during curing.</li></ol>
       <p><b>Photo tips:</b> daylight or a daylight lamp, no flash, paper in the same light and at the same angle as the skin, avoid shiny spots.</p>`,
-    disclaimer: 'Eye Palate is a matching aid. Always confirm the final color visually on the patient.',
+    disclaimer: 'Eye Palette is a matching aid. Always confirm the final color visually on the patient.',
     stepWhite: 'Tap the white paper', step: 'Step',
     stepSkin: 'Tap the skin (tap several spots — they are averaged)',
     photoTips: 'Tips: daylight or a daylight lamp, no flash. Put the white paper in the same light as the skin. Fill the photo with the area you need.',
@@ -162,7 +162,7 @@ const I18N = {
     typeErase: 'اكتب ERASE للتأكيد', eraseAndStart: 'امسح هذا الجهاز وابدأ من جديد', backToSignIn: 'العودة لتسجيل الدخول',
     errUsername: 'يجب أن يتكون اسم المستخدم من 3 أحرف على الأقل.', errPasswordShort: 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.',
     errPasswordMatch: 'كلمتا المرور غير متطابقتين.', errLogin: 'اسم المستخدم أو كلمة المرور غير صحيحة.', errCurrentPassword: 'كلمة المرور الحالية غير صحيحة.',
-    needsHttps: 'يجب فتح Eye Palate من عنوان آمن (https) لاستخدام تسجيل الدخول.',
+    needsHttps: 'يجب فتح Eye Palette من عنوان آمن (https) لاستخدام تسجيل الدخول.',
     account: 'الحساب', signedInAs: 'مسجل الدخول باسم', autoLock: 'القفل التلقائي بعد', minutes: 'دقيقة', never: 'أبداً',
     autoLockHint: 'يُقفل بعد هذه المدة بدون استخدام، إلا إذا اخترت «أبقني مسجلاً».', changePassword: 'تغيير كلمة المرور',
     currentPassword: 'كلمة المرور الحالية', newPassword: 'كلمة المرور الجديدة', passwordChanged: 'تم تغيير كلمة المرور', signOut: 'تسجيل الخروج',
@@ -244,7 +244,7 @@ const I18N = {
     exportData: 'تصدير نسخة احتياطية', importData: 'استيراد نسخة احتياطية', eraseAll: 'مسح كل البيانات',
     confirmImport: 'الاستيراد يستبدل كل البيانات على هذا الجهاز. متابعة؟', imported: 'تم استيراد النسخة', importFailed: 'فشل الاستيراد:',
     confirmWipe: 'مسح كل المرضى والألوان والخلطات على هذا الجهاز؟ لا يمكن التراجع.',
-    howToUse: 'طريقة استخدام Eye Palate',
+    howToUse: 'طريقة استخدام Eye Palette',
     guide: `<ol><li><b>الألوان:</b> ضع نقطة من كل لون على ورقة بيضاء، صوّرها، واستخدم «إضافة ألوان من صورة واحدة».</li>
       <li><b>المعايرة:</b> قم بمعايرة ألوانك ومادة الأساس (راجع الدليل في تبويب الألوان). عندها تأخذ الوصفات التصلب في الحسبان.</li>
       <li><b>المريض:</b> أنشئ مريضاً برقم الملف واختر الإضاءة.</li>
@@ -253,7 +253,7 @@ const I18N = {
       <li><b>المقارنة:</b> ضع النقطة على الخد، صوّرها مع الورقة، واحصل على درجة التطابق والتصحيحات.</li>
       <li>سجّل اللون الرطب والمتصلب لخلطاتك ليتعلم التطبيق تغير اللون أثناء التصلب.</li></ol>
       <p><b>نصائح التصوير:</b> ضوء النهار أو مصباح ضوء النهار، بدون فلاش، الورقة في نفس الضوء ونفس زاوية الجلد، وتجنب المناطق اللامعة.</p>`,
-    disclaimer: 'Eye Palate أداة مساعدة للمطابقة. تأكد دائماً من اللون النهائي بالنظر على المريض.',
+    disclaimer: 'Eye Palette أداة مساعدة للمطابقة. تأكد دائماً من اللون النهائي بالنظر على المريض.',
     stepWhite: 'اضغط على الورقة البيضاء', step: 'الخطوة',
     stepSkin: 'اضغط على الجلد (اضغط على عدة نقاط — يتم حساب المتوسط)',
     photoTips: 'نصائح: ضوء النهار أو مصباح ضوء النهار، بدون فلاش. ضع الورقة البيضاء في نفس ضوء الجلد. اجعل المنطقة المطلوبة تملأ الصورة.',

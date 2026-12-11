@@ -865,7 +865,7 @@
           <button class="btn danger" id="wipe">${t('eraseAll')}</button></div></section>
         <details class="panel"><summary>${t('howToUse')}</summary>${t('guide')}</details>
         <p class="hint">${t('disclaimer')}</p>
-        <p class="muted small center">Eye Palate v1.3</p>`;
+        <p class="muted small center">Eye Palette v1.3</p>`;
       $('#f').onsubmit = async e => {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -891,7 +891,7 @@
         const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = `eye-palate-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        a.download = `eye-palette-backup-${new Date().toISOString().slice(0, 10)}.json`;
         a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
       };
       $('#imp').onchange = async e => {

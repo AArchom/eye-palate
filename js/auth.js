@@ -51,7 +51,7 @@ const Auth = (() => {
     if (!window.isSecureContext || !window.crypto || !crypto.subtle) {
       document.body.classList.add('locked');
       lock.hidden = false;
-      lock.innerHTML = `<div class="lock-card"><h1>Eye Palate</h1><p class="warn">${t('needsHttps')}</p></div>`;
+      lock.innerHTML = `<div class="lock-card"><h1>Eye Palette</h1><p class="warn">${t('needsHttps')}</p></div>`;
       return new Promise(() => {});
     }
     const rec = await record();
@@ -65,7 +65,7 @@ const Auth = (() => {
         document.body.classList.remove('locked');
         resolve();
       };
-      const head = `<img src="icons/icon.svg" alt="" class="lock-logo"><h1>Eye Palate</h1>
+      const head = `<img src="icons/icon.svg" alt="" class="lock-logo"><h1>Eye Palette</h1>
         <button type="button" class="btn small ghost lock-lang" id="lkLang">${LANG === 'ar' ? 'English' : 'العربية'}</button>`;
       const bindLang = () => { document.getElementById('lkLang').onclick = async () => { await onLang(); render(); }; };
 

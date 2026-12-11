@@ -43,7 +43,7 @@ const DB = (() => {
   }
 
   async function importAll(data) {
-    if (!data || data.app !== 'eye-palate') throw new Error('Not an Eye Palate backup file');
+    if (!data || data.app !== 'eye-palate') throw new Error('Not an Eye Palette backup file');
     for (const s of STORES) {
       if (!Array.isArray(data[s])) continue;
       await clear(s);
